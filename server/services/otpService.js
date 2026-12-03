@@ -103,5 +103,70 @@ async function verifyOtp(user, submittedCode) {
   await user.save();
   return { ok: true };
 }
+/**
+ * Sends a secure password-reset link through the existing Brevo API.
+ */
+async function sendPasswordResetEmail(toEmail, resetUrl) {
+  const apiKey = process.env.BREVO_API_KEY;
+  const senderEmail = process.env.EMAIL_USER;
 
-module.exports = { createAndSendOtp, verifyOtp, generateOtp, hashOtp, sendOtpEmail };
+  if (!apiKey || !senderEmail) {
+    throw new Error('Brevo email configuration is missing.');
+  }
+
+  const res = await fetch(BREVO_SEND_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'api-key': apiKey
+    },
+    body: JSON.stringify({
+      sender: {
+        name: 'BrandScope AI',
+        email: senderEmail
+      },
+      to: [{ email: toEmail }],
+      subject: 'Reset your BrandScope AI password',
+      htmlContent: `
+        <div style="font-family: Arial, sans-serif; max-width: 500px; margin: auto; padding: 30px;">
+          <h2 style="color: #222;">Reset your password</h2>
+
+          <p>We received a request to reset your BrandScope AI password.</p>
+
+          <p>Click the button below to create a new password.</p>
+
+          <a href="${resetUrl}"
+             style="display: inline-block; background: #e87561; color: white;
+                    padding: 13px 24px; text-decoration: none;
+                    border-radius: 8px; font-weight: bold;">
+            Reset Password
+          </a>
+
+          <p style="margin-top: 25px; color: #666;">
+            This link expires in 15 minutes and can only be used once.
+          </p>
+
+          <p style="color: #888; font-size: 12px;">
+            If you did not request a password reset, you can safely ignore this email.
+          </p>
+
+          <p>Team BrandScope AI</p>
+        </div>
+      `,
+      textContent: `Reset your BrandScope AI password using this link: ${resetUrl}. This link expires in 15 minutes.`
+    })
+  });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`Brevo password reset email failed (${res.status}): ${body.slice(0, 300)}`);
+  }
+}
+module.exports = {
+  createAndSendOtp,
+  verifyOtp,
+  generateOtp,
+  hashOtp,
+  sendOtpEmail,
+  sendPasswordResetEmail
+};

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/app/providers'
 import { Button } from '@/components/ui/button'
@@ -106,6 +107,14 @@ export default function LoginPage() {
                 <div>
                   <Label className="text-sm font-medium">Password</Label>
                   <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="mt-1.5" required />
+                </div>
+                <div className="flex justify-end -mt-2">
+                  <Link
+                   href="/forgot-password"
+                   className="text-sm text-coral font-semibold hover:underline"
+                   >
+                    Forgot Password?
+                    </Link>
                 </div>
                 <Button type="submit" disabled={loading} className="w-full bg-coral text-white hover:bg-coral-dark h-11">
                   {loading ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Signing in...</> : <>Log In <ArrowRight className="w-4 h-4 ml-2" /></>}

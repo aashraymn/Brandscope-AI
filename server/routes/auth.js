@@ -1,10 +1,18 @@
 const express = require('express');
+const crypto = require('crypto');
 const User = require('../models/User');
 const Company = require('../models/Company');
 const { detectSegment } = require('../services/segmentDetector');
 const { protect } = require('../middleware/auth');
 const { issueToken, endSession } = require('../services/sessionTracker');
-const { createAndSendOtp, verifyOtp, generateOtp, hashOtp, sendOtpEmail } = require('../services/otpService');
+const {
+  createAndSendOtp,
+  verifyOtp,
+  generateOtp,
+  hashOtp,
+  sendOtpEmail,
+  sendPasswordResetEmail
+} = require('../services/otpService');
 const { recordFailedLogin, recordLockout } = require('../services/securityEvents');
 const router = express.Router();
 
@@ -289,7 +297,121 @@ router.post('/login/verify-otp', async (req, res) => {
     res.status(500).json({ success: false, message: 'Something went wrong. Please try again.' });
   }
 });
+// ─── Forgot Password ────────────────────────────────────────
+router.post('/forgot-password', async (req, res) => {
+  const message =
+    'If an account exists with this email, a password reset link will be sent.';
 
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+
+    if (!email || !/^\S+@\S+\.\S+$/.test(email)) {
+      return res.status(200).json({ success: true, message });
+    }
+
+    const user = await User.findOne({ email });
+
+    // Admin accounts use the separate admin portal.
+    if (!user || user.role === 'admin') {
+      return res.status(200).json({ success: true, message });
+    }
+
+    // Generate a cryptographically secure token.
+    const resetToken = crypto.randomBytes(32).toString('hex');
+
+    // Store only the SHA-256 hash.
+    user.passwordResetToken = crypto
+      .createHash('sha256')
+      .update(resetToken)
+      .digest('hex');
+
+    user.passwordResetExpires =
+      new Date(Date.now() + 15 * 60 * 1000);
+
+    await user.save();
+
+    const frontendUrl = (
+      process.env.FRONTEND_URL || 'https://brandscopeai.co.in'
+    ).replace(/\/+$/, '');
+
+    const resetUrl =
+      `${frontendUrl}/reset-password?token=${encodeURIComponent(resetToken)}`;
+
+    await sendPasswordResetEmail(user.email, resetUrl);
+
+    console.log('[auth/forgot-password] Reset email sent');
+
+  } catch (error) {
+    console.error('[auth/forgot-password]', error.message);
+  }
+
+  return res.status(200).json({ success: true, message });
+});
+
+
+// ─── Reset Password ─────────────────────────────────────────
+router.post('/reset-password', async (req, res) => {
+  try {
+    const token = String(req.body?.token || '');
+    const newPassword = req.body?.newPassword;
+
+    if (!token || typeof newPassword !== 'string') {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid reset request.'
+      });
+    }
+
+    if (newPassword.length < 6 || newPassword.length > 128) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password must be between 6 and 128 characters.'
+      });
+    }
+
+    const hashedToken = crypto
+      .createHash('sha256')
+      .update(token)
+      .digest('hex');
+
+    const user = await User.findOne({
+      passwordResetToken: hashedToken,
+      passwordResetExpires: { $gt: new Date() }
+    }).select('+passwordResetToken +passwordResetExpires');
+
+    if (!user || user.role === 'admin') {
+      return res.status(400).json({
+        success: false,
+        message: 'Reset link is invalid or expired. Please request a new one.'
+      });
+    }
+
+    // The existing User pre-save hook automatically hashes this password
+    // using bcrypt with 12 salt rounds.
+    user.password = newPassword;
+
+    // Clear token so it cannot be reused.
+    user.passwordResetToken = undefined;
+    user.passwordResetExpires = undefined;
+
+    await user.save();
+
+    console.log('[auth/reset-password] Password successfully updated');
+
+    return res.status(200).json({
+      success: true,
+      message: 'Password updated successfully. Please log in again.'
+    });
+
+  } catch (error) {
+    console.error('[auth/reset-password]', error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to reset password. Please try again.'
+    });
+  }
+});
 router.get('/me', protect, async (req, res) => {
   const company = await Company.findOne({ userId: req.user._id });
   res.json({

@@ -75,6 +75,17 @@ const userSchema = new mongoose.Schema({
     default: 0,
     select: false
   },
+  // Password reset fields
+passwordResetToken: {
+  type: String,
+  default: undefined,
+  select: false
+},
+passwordResetExpires: {
+  type: Date,
+  default: undefined,
+  select: false
+},
   createdAt: {
     type: Date,
     default: Date.now
@@ -94,10 +105,14 @@ userSchema.methods.comparePassword = async function(candidatePassword) {
 
 userSchema.methods.toJSON = function() {
   const obj = this.toObject();
+
   delete obj.password;
   delete obj.otpCode;
   delete obj.otpExpiresAt;
   delete obj.otpAttempts;
+  delete obj.passwordResetToken;
+  delete obj.passwordResetExpires;
+
   return obj;
 };
 
